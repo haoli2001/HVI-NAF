@@ -154,11 +154,12 @@ def train_epoch(model, training_data_loader, optimizer, opt, logger, epoch, L1_l
         loss = loss_rgb + opt.HVI_weight * loss_hvi
         iters += 1
 
+        optimizer.zero_grad()
+        loss.backward()
+
         if opt.grad_clip:
             torch.nn.utils.clip_grad_norm_(model.parameters(), 0.01, norm_type=2)
 
-        optimizer.zero_grad()
-        loss.backward()
         optimizer.step()
 
         loss_print += loss.item()

@@ -144,8 +144,8 @@ class IEL(nn.Module):
 class HV_LCA(nn.Module):
     """HV 分支的轻量级交叉注意力模块。
 
-    结构: CrossAttention(norm(hv), norm(i)) + IEL(norm(hv))
-    注意: IEL 的输出不使用残差连接（与 I_LCA 不同）。
+    结构: CrossAttention(norm(hv), norm(i)) + 残差IEL(norm(hv))
+    注意: 已修复为与 I_LCA 一致，IEL 使用残差连接。
 
     Args:
         dim: 输入通道数
@@ -166,7 +166,7 @@ class HV_LCA(nn.Module):
             y: I 分支特征 (Key/Value)
         """
         x = x + self.ffn(self.norm(x), self.norm(y))
-        x = self.gdfn(self.norm(x))
+        x = x + self.gdfn(self.norm(x))
         return x
 
 
