@@ -25,6 +25,20 @@ class SimpleGate(nn.Module):
         return x1 * x2
 
 
+class BoundedGate(nn.Module):
+    """有界门控：x1 * tanh(x2)。
+
+    相比 SimpleGate 的无界乘法 (x1 * x2)，
+    使用 tanh 将门控信号限制在 [-1, 1]，
+    防止颜色特征被无约束放大导致的彩色晕染。
+
+    通道维度行为与 SimpleGate 完全一致（2C → C），可直接替换。
+    """
+    def forward(self, x):
+        x1, x2 = x.chunk(2, dim=1)
+        return x1 * torch.tanh(x2)
+
+
 class NAFBlock(nn.Module):
     def __init__(self, channels, dw_expand=2, ffn_expand=2, drop_out_rate=0.0):
         super().__init__()
@@ -39,7 +53,7 @@ class NAFBlock(nn.Module):
             nn.Conv2d(dw_channels // 2, dw_channels // 2, kernel_size=1, padding=0, bias=True),
         )
 
-        self.sg = SimpleGate()
+        self.sg = BoundedGate()
 
         ffn_channels = ffn_expand * channels
         self.conv4 = nn.Conv2d(channels, ffn_channels, kernel_size=1, padding=0, bias=True)
