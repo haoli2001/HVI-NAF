@@ -223,6 +223,9 @@ def load_datasets(opt):
     elif opt.dataset == "fivek":
         train_set = get_fivek_training_set(opt.data_train_fivek, size=opt.cropSize)
         test_set = get_fivek_eval_set(opt.data_val_fivek)
+    elif opt.dataset == "lsrw_nikon":
+        train_set = get_lsrw_training_set(opt.data_train_lsrw_nikon, size=opt.cropSize)
+        test_set = get_eval_set(opt.data_val_lsrw_nikon)
     else:
         raise Exception("should choose a dataset")
 
@@ -253,16 +256,34 @@ def build_model(opt):
     num_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
     logger.info(f"Model: {opt.model}, Parameters: {num_params / 1e6:.2f}M")
 
-    if opt.start_epoch > 0:
+    pth = None
+    if opt.resume_pth:
+        pth = opt.resume_pth
+    elif opt.start_epoch > 0:
         pth = os.path.join(opt.weights_dir, "train", f"epoch_{opt.start_epoch}.pth")
+
+    if pth:
+        if not os.path.exists(pth):
+            raise FileNotFoundError(f"Checkpoint not found: {pth}")
+        logger.info(f"===> Loading checkpoint: {pth}")
         model.load_state_dict(torch.load(pth, map_location=lambda storage, loc: storage))
     return model
 
 
 def make_scheduler(opt, model):
     optimizer = optim.Adam(model.parameters(), lr=opt.lr)
+    is_resume = bool(opt.resume_pth) or (opt.start_epoch > 0)
+    use_warmup = opt.start_warmup and not is_resume
+
+    if is_resume and opt.start_warmup:
+        logging.getLogger("train").info(
+            "Resume detected (start_epoch>0 or resume_pth set): warmup is auto-disabled to keep LR continuous."
+        )
+
     if opt.cos_restart_cyclic:
-        if opt.start_warmup:
+        if use_warmup:
+            if opt.nEpochs <= opt.warmup_epochs:
+                raise ValueError("nEpochs must be greater than warmup_epochs when warmup is enabled.")
             scheduler_step = CosineAnnealingRestartCyclicLR(
                 optimizer=optimizer,
                 periods=[(opt.nEpochs // 4) - opt.warmup_epochs, (opt.nEpochs * 3) // 4],
@@ -280,7 +301,9 @@ def make_scheduler(opt, model):
                 eta_mins=[0.0002, 0.0000001],
             )
     elif opt.cos_restart:
-        if opt.start_warmup:
+        if use_warmup:
+            if opt.nEpochs <= opt.warmup_epochs:
+                raise ValueError("nEpochs must be greater than warmup_epochs when warmup is enabled.")
             scheduler_step = CosineAnnealingRestartLR(
                 optimizer=optimizer,
                 periods=[opt.nEpochs - opt.warmup_epochs - opt.start_epoch],
@@ -293,7 +316,7 @@ def make_scheduler(opt, model):
         else:
             scheduler = CosineAnnealingRestartLR(
                 optimizer=optimizer,
-                periods=[opt.nEpochs - opt.start_epoch],
+                periods=[opt.nEpochs],
                 restart_weights=[1],
                 eta_min=1e-7,
             )
@@ -338,16 +361,35 @@ if __name__ == "__main__":
     psnr = []
     ssim = []
     lpips = []
+    val_records = []
+    val_interval = opt.val_interval if opt.val_interval > 0 else opt.snapshots
+    logger.info(f"Validation interval: {val_interval}")
+    logger.info(f"Checkpoint interval: {opt.snapshots}")
+    logger.info(f"Best metric: {opt.best_metric}")
+
+    best_value = None
+    best_epoch = None
     start_epoch = opt.start_epoch if opt.start_epoch > 0 else 0
+    if start_epoch > 0:
+        scheduler.step(start_epoch)
+        logger.info(
+            f"Scheduler aligned to epoch {start_epoch}. "
+            f"Resumed learning rate: lr={optimizer.param_groups[0]['lr']}."
+        )
 
     for epoch in range(start_epoch + 1, opt.nEpochs + 1):
         epoch_loss, pic_num = train_epoch(
             model, training_data_loader, optimizer, opt, logger, epoch, L1_loss, P_loss, E_loss, D_loss
         )
-        scheduler.step()
+        scheduler.step(epoch)
 
-        if epoch % opt.snapshots == 0:
+        do_validate = (epoch % val_interval == 0)
+        need_checkpoint = (epoch % opt.snapshots == 0) or do_validate
+        model_out_path = None
+        if need_checkpoint:
             model_out_path = checkpoint(model, opt, epoch, logger)
+
+        if do_validate:
             norm_size = True
 
             if opt.dataset == "lol_v1":
@@ -378,10 +420,19 @@ if __name__ == "__main__":
                 output_folder = "fivek/"
                 label_dir = opt.data_valgt_fivek
                 norm_size = False
+            if opt.dataset == "lsrw_nikon":
+                output_folder = "LSRW_nikon/"
+                label_dir = opt.data_valgt_lsrw_nikon
 
             im_dir = opt.val_folder + output_folder + "*.png"
             is_lol_v1 = opt.dataset == "lol_v1"
             is_lolv2_real = opt.dataset == "lolv2_real"
+
+            # 设置文件名前缀映射（用于LOLv2数据集：low*.png -> normal*.png）
+            prefix_map = None
+            if opt.dataset in ["lolv2_real", "lolv2_syn"]:
+                prefix_map = {"low": "normal"}
+
             eval(
                 model,
                 testing_data_loader,
@@ -393,13 +444,33 @@ if __name__ == "__main__":
                 alpha=0.8,
             )
 
-            avg_psnr, avg_ssim, avg_lpips = metrics(im_dir, label_dir, use_GT_mean=False)
+            avg_psnr, avg_ssim, avg_lpips = metrics(im_dir, label_dir, use_GT_mean=False, prefix_map=prefix_map)
             logger.info(f"===> Avg.PSNR: {avg_psnr:.4f} dB")
             logger.info(f"===> Avg.SSIM: {avg_ssim:.4f}")
             logger.info(f"===> Avg.LPIPS: {avg_lpips:.4f}")
             psnr.append(avg_psnr)
             ssim.append(avg_ssim)
             lpips.append(avg_lpips)
+            val_records.append((epoch, avg_psnr, avg_ssim, avg_lpips))
+
+            current = {"psnr": avg_psnr, "ssim": avg_ssim, "lpips": avg_lpips}[opt.best_metric]
+            is_better = False
+            if best_value is None:
+                is_better = True
+            elif opt.best_metric == "lpips":
+                is_better = current < best_value
+            else:
+                is_better = current > best_value
+
+            if is_better:
+                best_value = current
+                best_epoch = epoch
+                best_dir = os.path.join(opt.weights_dir, "best")
+                os.makedirs(best_dir, exist_ok=True)
+                best_path = os.path.join(best_dir, f"best_{opt.best_metric}.pth")
+                torch.save(model.state_dict(), best_path)
+                logger.info(f"===> New best {opt.best_metric.upper()}: {best_value:.4f} at epoch {best_epoch}")
+                logger.info(f"===> Best checkpoint saved to {best_path}")
 
         torch.cuda.empty_cache()
 
@@ -415,11 +486,15 @@ if __name__ == "__main__":
         f.write(f"D_weight: {opt.D_weight}\n")
         f.write(f"E_weight: {opt.E_weight}\n")
         f.write(f"P_weight: {opt.P_weight}\n")
+        f.write(f"val_interval: {val_interval}\n")
+        f.write(f"best_metric: {opt.best_metric}\n")
         f.write("| Epochs | PSNR | SSIM | LPIPS |\n")
         f.write("|----------------------|----------------------|----------------------|----------------------|\n")
-        for i in range(len(psnr)):
-            f.write(
-                f"| {opt.start_epoch + (i + 1) * opt.snapshots} | {psnr[i]:.4f} | {ssim[i]:.4f} | {lpips[i]:.4f} |\n"
-            )
+        for epoch, avg_psnr, avg_ssim, avg_lpips in val_records:
+            f.write(f"| {epoch} | {avg_psnr:.4f} | {avg_ssim:.4f} | {avg_lpips:.4f} |\n")
+
+        if best_epoch is not None:
+            f.write(f"best_epoch: {best_epoch}\n")
+            f.write(f"best_{opt.best_metric}: {best_value:.4f}\n")
 
     logger.info(f"Training finished. Metrics saved to {metrics_path}")

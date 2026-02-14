@@ -1,5 +1,6 @@
 from torchvision.transforms import Compose, ToTensor, RandomCrop, RandomHorizontalFlip, RandomVerticalFlip
 from data.LOLdataset import *
+from data.lsrw_dataset import LSRWDatasetFromFolder
 from data.eval_sets import *
 from data.SICE_blur_SID import *
 from data.fivek import *
@@ -23,6 +24,19 @@ def get_lol_training_set(data_dir,size):
 
 def get_lol_v2_training_set(data_dir,size):
     return LOLv2DatasetFromFolder(data_dir, transform=transform1(size))
+
+
+def get_lsrw_training_set(data_dir, size):
+    """获取LSRW数据集训练集。
+
+    Args:
+        data_dir: LSRW数据集目录路径
+        size: 随机裁剪尺寸
+
+    Returns:
+        LSRWDatasetFromFolder: LSRW数据集实例
+    """
+    return LSRWDatasetFromFolder(data_dir, transform=transform1(size))
 
 
 def get_training_set_blur(data_dir,size):
