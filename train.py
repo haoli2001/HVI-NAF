@@ -424,7 +424,9 @@ if __name__ == "__main__":
                 output_folder = "LSRW_nikon/"
                 label_dir = opt.data_valgt_lsrw_nikon
 
-            im_dir = opt.val_folder + output_folder + "*.png"
+            # LSRW数据集使用jpg格式，其他使用png格式
+            img_ext = "*.jpg" if opt.dataset == "lsrw_nikon" else "*.png"
+            im_dir = opt.val_folder + output_folder + img_ext
             is_lol_v1 = opt.dataset == "lol_v1"
             is_lolv2_real = opt.dataset == "lolv2_real"
 
