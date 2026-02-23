@@ -16,7 +16,10 @@ def option():
     parser.add_argument('--nEpochs', type=int, default=1000, help='number of epochs to train for end')
     parser.add_argument('--start_epoch', type=int, default=0, help='number of epochs to start, >0 is retrained a pre-trained pth')
     parser.add_argument('--resume_dir', type=str, default='', help='resume from an existing run dir (logs/...); skip creating a new run dir')
+    parser.add_argument('--resume_pth', type=str, default='', help='resume from explicit checkpoint path (overrides resume_dir/start_epoch checkpoint lookup)')
     parser.add_argument('--snapshots', type=int, default=10, help='Snapshots for save checkpoints pth')
+    parser.add_argument('--val_interval', type=int, default=0, help='Validation interval in epochs; 0 means use snapshots')
+    parser.add_argument('--best_metric', type=str, default='psnr', choices=['psnr', 'ssim', 'lpips'], help='Metric used to track and save best checkpoint')
     parser.add_argument('--lr', type=float, default=1e-4, help='Learning Rate')
     parser.add_argument('--gpu_mode', type=_str2bool, default=True)
     parser.add_argument('--shuffle', type=_str2bool, default=True)
@@ -34,30 +37,33 @@ def option():
     parser.add_argument('--data_train_lol_blur'     , type=str, default='./datasets/LOL_blur/train')
     parser.add_argument('--data_train_lol_v1'       , type=str, default='/mnt/wsl/wsl-data/data/lol_dataset/our485')
     parser.add_argument('--data_train_lolv2_real'   , type=str, default='./datasets/LOLv2/Real_captured/Train')
-    parser.add_argument('--data_train_lolv2_syn'    , type=str, default='./datasets/LOLv2/Synthetic/Train')
+    parser.add_argument('--data_train_lolv2_syn'    , type=str, default='/mnt/wsl-data/data/LOL-v2/Synthetic/Train')
     parser.add_argument('--data_train_SID'          , type=str, default='./datasets/Sony_total_dark/train')
     parser.add_argument('--data_train_SICE'         , type=str, default='./datasets/SICE/Dataset/train')
     parser.add_argument('--data_train_fivek'        , type=str, default='./datasets/FiveK/train')
+    parser.add_argument('--data_train_lsrw_nikon'   , type=str, default='/mnt/wsl/wsl-data/data/LSRW_dataset/Training data/Nikon')
 
     # validation input
     parser.add_argument('--data_val_lol_blur'       , type=str, default='./datasets/LOL_blur/eval/low_blur')
     parser.add_argument('--data_val_lol_v1'         , type=str, default='/mnt/wsl/wsl-data/data/lol_dataset/eval15/low')
     parser.add_argument('--data_val_lolv2_real'     , type=str, default='./datasets/LOLv2/Real_captured/Test/Low')
-    parser.add_argument('--data_val_lolv2_syn'      , type=str, default='./datasets/LOLv2/Synthetic/Test/Low')
+    parser.add_argument('--data_val_lolv2_syn'      , type=str, default='/mnt/wsl-data/data/LOL-v2/Synthetic/Test/Low')
     parser.add_argument('--data_val_SID'            , type=str, default='./datasets/Sony_total_dark/eval/short')
     parser.add_argument('--data_val_SICE_mix'       , type=str, default='./datasets/SICE/Dataset/eval/test')
     parser.add_argument('--data_val_SICE_grad'      , type=str, default='./datasets/SICE/Dataset/eval/test')
     parser.add_argument('--data_test_fivek'         , type=str, default='./datasets/FiveK/test/input')
+    parser.add_argument('--data_val_lsrw_nikon'     , type=str, default='/mnt/wsl/wsl-data/data/LSRW_dataset/Eval/Nikon/low')
 
     # validation groundtruth
     parser.add_argument('--data_valgt_lol_blur'     , type=str, default='./datasets/LOL_blur/eval/high_sharp_scaled/')
     parser.add_argument('--data_valgt_lol_v1'       , type=str, default='/mnt/wsl/wsl-data/data/lol_dataset/eval15/high/')
     parser.add_argument('--data_valgt_lolv2_real'   , type=str, default='./datasets/LOLv2/Real_captured/Test/Normal/')
-    parser.add_argument('--data_valgt_lolv2_syn'    , type=str, default='./datasets/LOLv2/Synthetic/Test/Normal/')
+    parser.add_argument('--data_valgt_lolv2_syn'    , type=str, default='/mnt/wsl-data/data/LOL-v2/Synthetic/Test/Normal/')
     parser.add_argument('--data_valgt_SID'          , type=str, default='./datasets/Sony_total_dark/eval/long/')
     parser.add_argument('--data_valgt_SICE_mix'     , type=str, default='./datasets/SICE/Dataset/eval/target/')
     parser.add_argument('--data_valgt_SICE_grad'    , type=str, default='./datasets/SICE/Dataset/eval/target/')
     parser.add_argument('--data_valgt_fivek'        , type=str, default='./datasets/FiveK/test/target/')
+    parser.add_argument('--data_valgt_lsrw_nikon'   , type=str, default='/mnt/wsl/wsl-data/data/LSRW_dataset/Eval/Nikon/high')
 
     parser.add_argument('--val_folder', default='./results/', help='Location to save validation datasets')
 
@@ -87,7 +93,8 @@ def option():
              'SID',
              'SICE_mix',
              'SICE_grad',
-             'fivek'],
+             'fivek',
+             'lsrw_nikon'],
     help='Select the dataset to train on (default: %(default)s)')
 
     # choose which model to use

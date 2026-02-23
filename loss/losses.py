@@ -110,7 +110,7 @@ class PerceptualLoss(nn.Module):
         if self.criterion_type == 'l1':
             self.criterion = torch.nn.L1Loss()
         elif self.criterion_type == 'l2':
-            self.criterion = torch.nn.L2loss()
+            self.criterion = torch.nn.MSELoss(reduction='mean')
         elif self.criterion_type == 'mse':
             self.criterion = torch.nn.MSELoss(reduction='mean')
         elif self.criterion_type == 'fro':
@@ -188,6 +188,5 @@ class SSIM(torch.nn.Module):
             self.channel = channel
 
         return (1. - map_ssim(img1, img2, window, self.window_size, channel, self.size_average)) * self.weight
-
 
 

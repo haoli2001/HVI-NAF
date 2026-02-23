@@ -2,3 +2,29 @@ __pycache__/
 *.pyc
 logs/
 *.out
+
+# Images
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.bmp
+
+# Logs
+*.log
+
+# IDE
+.vscode/
+.sisyphus/
+
+# Node
+node_modules/
+package.json
+package-lock.json
+
+# Output directories
+output/
+outputs/
+
+# Scripts (temporary)
+scripts/

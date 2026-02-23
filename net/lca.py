@@ -6,9 +6,13 @@
 - IEL: 亮度增强层，使用门控机制的前馈网络
 - HV_LCA / I_LCA: 分别用于 HV 分支和 I 分支的 LCA 封装
 """
+# 导入PyTorch核心库
 import torch
+# 导入神经网络模块
 import torch.nn as nn
+# 导入函数式接口
 import torch.nn.functional as F
+# 导入einops用于张量重排操作
 from einops import rearrange
 
 
@@ -35,10 +39,10 @@ class LayerNorm(nn.Module):
                 x, self.normalized_shape, self.weight, self.bias, self.eps
             )
         # channels_first: (B, C, H, W)
-        u = x.mean(1, keepdim=True)
-        s = (x - u).pow(2).mean(1, keepdim=True)
-        x = (x - u) / torch.sqrt(s + self.eps)
-        x = self.weight[:, None, None] * x + self.bias[:, None, None]
+        u = x.mean(1, keepdim=True)  # 计算通道维度的均值
+        s = (x - u).pow(2).mean(1, keepdim=True)  # 计算方差
+        x = (x - u) / torch.sqrt(s + self.eps)  # 标准化
+        x = self.weight[:, None, None] * x + self.bias[:, None, None]  # 应用权重和偏置
         return x
 
 
@@ -76,26 +80,26 @@ class CAB(nn.Module):
             x: 当前分支特征，作为 Query 来源
             y: 另一个分支特征，作为 Key/Value 来源
         """
-        b, c, h, w = x.shape
+        b, c, h, w = x.shape  # 获取输入张量的维度
 
-        q = self.q_dwconv(self.q(x))
-        kv = self.kv_dwconv(self.kv(y))
-        k, v = kv.chunk(2, dim=1)
+        q = self.q_dwconv(self.q(x))  # 生成查询特征
+        kv = self.kv_dwconv(self.kv(y))  # 生成键值特征
+        k, v = kv.chunk(2, dim=1)  # 分离键和值
 
-        q = rearrange(q, "b (head c) h w -> b head c (h w)", head=self.num_heads)
-        k = rearrange(k, "b (head c) h w -> b head c (h w)", head=self.num_heads)
-        v = rearrange(v, "b (head c) h w -> b head c (h w)", head=self.num_heads)
+        q = rearrange(q, "b (head c) h w -> b head c (h w)", head=self.num_heads)  # 重排查询为注意力格式
+        k = rearrange(k, "b (head c) h w -> b head c (h w)", head=self.num_heads)  # 重排键为注意力格式
+        v = rearrange(v, "b (head c) h w -> b head c (h w)", head=self.num_heads)  # 重排值为注意力格式
 
         # 归一化 Q 和 K，使注意力更加稳定
         q = F.normalize(q, dim=-1)
         k = F.normalize(k, dim=-1)
 
-        attn = (q @ k.transpose(-2, -1)) * self.temperature
-        attn = F.softmax(attn, dim=-1)
+        attn = (q @ k.transpose(-2, -1)) * self.temperature  # 计算注意力权重
+        attn = F.softmax(attn, dim=-1)  # 应用softmax归一化
 
-        out = attn @ v
-        out = rearrange(out, "b head c (h w) -> b (head c) h w", head=self.num_heads, h=h, w=w)
-        out = self.project_out(out)
+        out = attn @ v  # 加权求和值向量
+        out = rearrange(out, "b head c (h w) -> b (head c) h w", head=self.num_heads, h=h, w=w)  # 重排回空间维度
+        out = self.project_out(out)  # 最终投影输出
         return out
 
 
@@ -132,12 +136,12 @@ class IEL(nn.Module):
         self.tanh = nn.Tanh()
 
     def forward(self, x):
-        x = self.project_in(x)
-        x1, x2 = self.dwconv(x).chunk(2, dim=1)
-        x1 = self.tanh(self.dwconv1(x1)) + x1
-        x2 = self.tanh(self.dwconv2(x2)) + x2
-        x = x1 * x2
-        x = self.project_out(x)
+        x = self.project_in(x)  # 投影到扩展隐藏空间
+        x1, x2 = self.dwconv(x).chunk(2, dim=1)  # 分离为两个分支
+        x1 = self.tanh(self.dwconv1(x1)) + x1  # 第一个分支的门控增强
+        x2 = self.tanh(self.dwconv2(x2)) + x2  # 第二个分支的门控增强
+        x = x1 * x2  # 元素乘法融合特征
+        x = self.project_out(x)  # 投影回原始通道数
         return x
 
 
@@ -165,8 +169,8 @@ class HV_LCA(nn.Module):
             x: HV 分支特征 (Query)
             y: I 分支特征 (Key/Value)
         """
-        x = x + self.ffn(self.norm(x), self.norm(y))
-        x = x + self.gdfn(self.norm(x))
+        x = x + self.ffn(self.norm(x), self.norm(y))  # 应用交叉注意力并残差连接
+        x = x + self.gdfn(self.norm(x))  # 应用亮度增强并残差连接
         return x
 
 
@@ -194,6 +198,6 @@ class I_LCA(nn.Module):
             x: I 分支特征 (Query)
             y: HV 分支特征 (Key/Value)
         """
-        x = x + self.ffn(self.norm(x), self.norm(y))
-        x = x + self.gdfn(self.norm(x))
+        x = x + self.ffn(self.norm(x), self.norm(y))  # 应用交叉注意力并残差连接
+        x = x + self.gdfn(self.norm(x))  # 应用亮度增强并残差连接
         return x
